@@ -1,0 +1,1001 @@
+[
+  {
+    "id": "g1m_tab",
+    "type": "tab",
+    "label": "G1 machine",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "g1m_broker",
+    "type": "mqtt-broker",
+    "name": "HiveMQ public",
+    "broker": "broker.hivemq.com",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "birthTopic": "",
+    "birthQos": "0",
+    "birthPayload": "",
+    "birthMsg": {},
+    "closeTopic": "",
+    "closeQos": "0",
+    "closePayload": "",
+    "closeMsg": {},
+    "willTopic": "",
+    "willQos": "0",
+    "willPayload": "",
+    "willMsg": {},
+    "userProps": "",
+    "sessionExpiry": ""
+  },
+  {
+    "id": "g1m_in",
+    "type": "mqtt in",
+    "z": "g1m_tab",
+    "name": "Mesures du poste",
+    "topic": "mundiapolis/2aci/indus/g1/machine/+",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "g1m_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 160,
+    "y": 120,
+    "wires": [
+      [
+        "g1m_dbg_in",
+        "g1m_fn",
+        "g1m_hist",
+        "g1d_switch",
+        "g1t_fn"
+      ]
+    ]
+  },
+  {
+    "id": "g1m_dbg_in",
+    "type": "debug",
+    "z": "g1m_tab",
+    "name": "Trames recues",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 440,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "g1m_fn",
+    "type": "function",
+    "z": "g1m_tab",
+    "name": "Regles d'alerte",
+    "func": "// Regles d'alerte - G1 / machine (sujet 2)\nconst RACINE = \"mundiapolis/2aci/indus/g1/machine/\";\nconst CADENCE_NOMINALE = 60;                    // pcs/min (a ajuster si le prof donne une autre valeur)\nconst SEUIL_CADENCE_MIN = 0.5 * CADENCE_NOMINALE;\nconst SEUIL_REBUT_MAX = 5;                      // %\nconst FENETRE_REBUT_MS = 10 * 60 * 1000;        // 10 min  (mets 30000 pour tester vite)\nconst ARRET_MAX_MS = 2 * 60 * 1000;             // 2 min   (mets 20000 pour tester vite)\n\nconst p = msg.payload;\nif (!p || typeof p !== \"object\" || !p.grandeur) return null;\nconst now = Date.now();\nlet niveau = null;\nlet seuil = {};\nlet val = p.valeur;\n\nif (p.grandeur === \"cadence\") {\n    niveau = p.valeur < SEUIL_CADENCE_MIN ? \"ALERTE\" : \"OK\";\n    seuil = { min: SEUIL_CADENCE_MIN };\n} else if (p.grandeur === \"rebut\") {\n    let h = context.get(\"histRebut\") || [];\n    h.push({ t: now, v: p.valeur });\n    h = h.filter(x => now - x.t <= FENETRE_REBUT_MS);\n    context.set(\"histRebut\", h);\n    const moy = h.reduce((s, x) => s + x.v, 0) / h.length;\n    val = Math.round(moy * 100) / 100;\n    niveau = moy > SEUIL_REBUT_MAX ? \"ALERTE\" : \"OK\";\n    seuil = { max: SEUIL_REBUT_MAX };\n} else if (p.grandeur === \"marche\") {\n    let depuis = context.get(\"arretDepuis\");\n    if (p.valeur === 0) {\n        if (depuis === null || depuis === undefined) {\n            depuis = now;\n            context.set(\"arretDepuis\", depuis);\n        }\n        niveau = (now - depuis > ARRET_MAX_MS) ? \"ALERTE\" : \"OK\";\n    } else {\n        context.set(\"arretDepuis\", null);\n        niveau = \"OK\";\n    }\n    seuil = { max_arret_s: ARRET_MAX_MS / 1000 };\n} else {\n    return null;\n}\n\n// une alerte n'est publiee qu'au changement d'etat, pas a chaque mesure\nconst etats = context.get(\"etats\") || {};\nconst avant = etats[p.grandeur] || \"OK\";\nif (niveau === avant) return null;\netats[p.grandeur] = niveau;\ncontext.set(\"etats\", etats);\n\nconst out = niveau === \"ALERTE\" ? \"ALERTE\" : \"RETOUR_NORMAL\";\nnode.status({ fill: niveau === \"ALERTE\" ? \"red\" : \"green\", shape: \"dot\", text: p.grandeur + \" : \" + out });\nreturn {\n    topic: RACINE + \"alerte/\" + p.grandeur,\n    payload: { groupe: p.groupe, grandeur: p.grandeur, valeur: val, unite: p.unite, seuil: seuil, niveau: out, seq: p.seq }\n};\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 120,
+    "wires": [
+      [
+        "g1m_out_alert",
+        "g1m_dbg_alert"
+      ]
+    ]
+  },
+  {
+    "id": "g1m_out_alert",
+    "type": "mqtt out",
+    "z": "g1m_tab",
+    "name": "Alerte .../alerte/grandeur",
+    "topic": "",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "g1m_broker",
+    "x": 740,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "g1m_dbg_alert",
+    "type": "debug",
+    "z": "g1m_tab",
+    "name": "Alertes",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 700,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "g1m_hist",
+    "type": "function",
+    "z": "g1m_tab",
+    "name": "Format CSV",
+    "func": "// Historisation : une ligne CSV par mesure\nconst p = msg.payload;\nif (!p || typeof p !== \"object\" || !p.grandeur) return null;\nconst ligne = new Date().toISOString() + \",\" + p.groupe + \",\" + p.grandeur + \",\" + p.valeur + \",\" + p.unite + \"\\n\";\nreturn { payload: ligne };\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 430,
+    "y": 220,
+    "wires": [
+      [
+        "g1m_file"
+      ]
+    ]
+  },
+  {
+    "id": "g1m_file",
+    "type": "file",
+    "z": "g1m_tab",
+    "name": "Historique CSV",
+    "filename": "historique_g1_machine.csv",
+    "filenameType": "str",
+    "appendNewline": false,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "none",
+    "x": 700,
+    "y": 220,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "g1m_inj_on",
+    "type": "inject",
+    "z": "g1m_tab",
+    "name": "Commande ON",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "ON",
+    "payloadType": "str",
+    "x": 150,
+    "y": 320,
+    "wires": [
+      [
+        "g1m_out_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "g1m_inj_off",
+    "type": "inject",
+    "z": "g1m_tab",
+    "name": "Commande OFF",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "OFF",
+    "payloadType": "str",
+    "x": 150,
+    "y": 370,
+    "wires": [
+      [
+        "g1m_out_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "g1m_inj_reset",
+    "type": "inject",
+    "z": "g1m_tab",
+    "name": "Commande RESET",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "RESET",
+    "payloadType": "str",
+    "x": 150,
+    "y": 420,
+    "wires": [
+      [
+        "g1m_out_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "g1m_out_cmd",
+    "type": "mqtt out",
+    "z": "g1m_tab",
+    "name": "Commande vers le poste",
+    "topic": "mundiapolis/2aci/indus/g1/machine/cmd",
+    "qos": "0",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "g1m_broker",
+    "x": 460,
+    "y": 370,
+    "wires": []
+  },
+  {
+    "id": "g1d_base",
+    "type": "ui-base",
+    "name": "G1 machine",
+    "path": "/dashboard",
+    "appIcon": "",
+    "includeClientData": true,
+    "acceptsClientConfig": [
+      "ui-notification",
+      "ui-control"
+    ],
+    "showPathInSidebar": false,
+    "headerContent": "page",
+    "navigationStyle": "default",
+    "titleBarStyle": "default",
+    "showReconnectNotification": true,
+    "notificationDisplayTime": 1,
+    "showDisconnectNotification": true,
+    "allowInstall": true
+  },
+  {
+    "id": "g1d_theme",
+    "type": "ui-theme",
+    "name": "Theme G1",
+    "colors": {
+      "surface": "#0094ce",
+      "primary": "#0094ce",
+      "bgPage": "#eeeeee",
+      "groupBg": "#ffffff",
+      "groupOutline": "#cccccc"
+    },
+    "sizes": {
+      "density": "default",
+      "pagePadding": "12px",
+      "groupGap": "12px",
+      "groupBorderRadius": "4px",
+      "widgetGap": "12px"
+    }
+  },
+  {
+    "id": "g1d_page",
+    "type": "ui-page",
+    "name": "Supervision G1 machine",
+    "ui": "g1d_base",
+    "path": "/page1",
+    "icon": "home",
+    "layout": "grid",
+    "theme": "g1d_theme",
+    "breakpoints": [
+      {
+        "name": "Default",
+        "px": "0",
+        "cols": "3"
+      },
+      {
+        "name": "Tablet",
+        "px": "576",
+        "cols": "6"
+      },
+      {
+        "name": "Small Desktop",
+        "px": "768",
+        "cols": "9"
+      },
+      {
+        "name": "Desktop",
+        "px": "1024",
+        "cols": "12"
+      }
+    ],
+    "order": 1,
+    "className": "",
+    "visible": "true",
+    "disabled": "false"
+  },
+  {
+    "id": "g1d_group",
+    "type": "ui-group",
+    "name": "Machine",
+    "page": "g1d_page",
+    "width": "12",
+    "height": "1",
+    "order": 1,
+    "showTitle": true,
+    "className": "",
+    "visible": "true",
+    "disabled": "false",
+    "groupType": "default"
+  },
+  {
+    "id": "g1d_switch",
+    "type": "switch",
+    "z": "g1m_tab",
+    "name": "Quelle grandeur ?",
+    "property": "payload.grandeur",
+    "propertyType": "msg",
+    "rules": [
+      {
+        "t": "eq",
+        "v": "cadence",
+        "vt": "str"
+      },
+      {
+        "t": "eq",
+        "v": "rebut",
+        "vt": "str"
+      },
+      {
+        "t": "eq",
+        "v": "marche",
+        "vt": "str"
+      }
+    ],
+    "checkall": "true",
+    "repair": false,
+    "outputs": 3,
+    "x": 190,
+    "y": 500,
+    "wires": [
+      [
+        "g1d_ch_cad"
+      ],
+      [
+        "g1d_ch_reb"
+      ],
+      [
+        "g1d_ch_mar"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_ch_cad",
+    "type": "change",
+    "z": "g1m_tab",
+    "name": "valeur cadence",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "payload.valeur",
+        "tot": "msg"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 420,
+    "y": 460,
+    "wires": [
+      [
+        "g1d_gauge_cad",
+        "g1d_chart"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_ch_reb",
+    "type": "change",
+    "z": "g1m_tab",
+    "name": "valeur rebut",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "payload.valeur",
+        "tot": "msg"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 420,
+    "y": 520,
+    "wires": [
+      [
+        "g1d_gauge_reb"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_ch_mar",
+    "type": "change",
+    "z": "g1m_tab",
+    "name": "EN MARCHE / ARRET",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "payload.valeur = 1 ? \"EN MARCHE\" : \"ARRET\"",
+        "tot": "jsonata"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 440,
+    "y": 580,
+    "wires": [
+      [
+        "g1d_text_mar"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_gauge_cad",
+    "type": "ui-gauge",
+    "z": "g1m_tab",
+    "name": "",
+    "group": "g1d_group",
+    "order": 1,
+    "width": 4,
+    "height": 4,
+    "gtype": "gauge-half",
+    "gstyle": "needle",
+    "title": "Cadence",
+    "units": "pcs/min",
+    "icon": "",
+    "prefix": "",
+    "suffix": "",
+    "segments": [
+      {
+        "from": "0",
+        "color": "#ea5353"
+      },
+      {
+        "from": "30",
+        "color": "#e6e600"
+      },
+      {
+        "from": "45",
+        "color": "#5cd65c"
+      }
+    ],
+    "min": 0,
+    "max": 80,
+    "sizeThickness": 16,
+    "sizeGap": 4,
+    "sizeKeyThickness": 8,
+    "styleRounded": true,
+    "styleGlow": false,
+    "className": "",
+    "x": 690,
+    "y": 440,
+    "wires": []
+  },
+  {
+    "id": "g1d_gauge_reb",
+    "type": "ui-gauge",
+    "z": "g1m_tab",
+    "name": "",
+    "group": "g1d_group",
+    "order": 2,
+    "width": 4,
+    "height": 4,
+    "gtype": "gauge-half",
+    "gstyle": "needle",
+    "title": "Rebut",
+    "units": "%",
+    "icon": "",
+    "prefix": "",
+    "suffix": "",
+    "segments": [
+      {
+        "from": "0",
+        "color": "#5cd65c"
+      },
+      {
+        "from": "5",
+        "color": "#ea5353"
+      }
+    ],
+    "min": 0,
+    "max": 15,
+    "sizeThickness": 16,
+    "sizeGap": 4,
+    "sizeKeyThickness": 8,
+    "styleRounded": true,
+    "styleGlow": false,
+    "className": "",
+    "x": 690,
+    "y": 520,
+    "wires": []
+  },
+  {
+    "id": "g1d_text_mar",
+    "type": "ui-text",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "order": 4,
+    "width": 6,
+    "height": 1,
+    "name": "",
+    "label": "Machine",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#717171",
+    "className": "",
+    "x": 700,
+    "y": 580,
+    "wires": []
+  },
+  {
+    "id": "g1d_chart",
+    "type": "ui-chart",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "name": "",
+    "label": "Cadence (5 dernieres minutes)",
+    "order": 6,
+    "chartType": "line",
+    "category": "cadence",
+    "categoryType": "str",
+    "xAxisLabel": "",
+    "xAxisProperty": "",
+    "xAxisPropertyType": "timestamp",
+    "xAxisType": "time",
+    "xAxisFormat": "",
+    "xAxisFormatType": "auto",
+    "xmin": "",
+    "xmax": "",
+    "yAxisLabel": "pcs/min",
+    "yAxisProperty": "payload",
+    "yAxisPropertyType": "msg",
+    "ymin": "0",
+    "ymax": "80",
+    "action": "append",
+    "stackSeries": false,
+    "pointShape": "circle",
+    "pointRadius": 2,
+    "showLegend": false,
+    "removeOlder": 5,
+    "removeOlderUnit": "60",
+    "removeOlderPoints": "",
+    "colors": [
+      "#0095ff",
+      "#ff7f0e",
+      "#2ca02c",
+      "#d62728",
+      "#9467bd",
+      "#8c564b",
+      "#e377c2",
+      "#7f7f7f",
+      "#bcbd22",
+      "#17becf"
+    ],
+    "textColor": [
+      "#666666"
+    ],
+    "textColorDefault": true,
+    "gridColor": [
+      "#e5e5e5"
+    ],
+    "gridColorDefault": true,
+    "width": 12,
+    "height": 6,
+    "className": "",
+    "interpolation": "linear",
+    "x": 720,
+    "y": 640,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "g1d_etat_in",
+    "type": "mqtt in",
+    "z": "g1m_tab",
+    "name": "Etat poste",
+    "topic": "mundiapolis/2aci/indus/g1/machine/etat",
+    "qos": "1",
+    "datatype": "auto-detect",
+    "broker": "g1m_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 700,
+    "wires": [
+      [
+        "g1d_text_etat"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_text_etat",
+    "type": "ui-text",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "order": 7,
+    "width": 6,
+    "height": 1,
+    "name": "",
+    "label": "Etat du poste",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#717171",
+    "className": "",
+    "x": 440,
+    "y": 700,
+    "wires": []
+  },
+  {
+    "id": "g1d_alert_in",
+    "type": "mqtt in",
+    "z": "g1m_tab",
+    "name": "Alertes poste",
+    "topic": "mundiapolis/2aci/indus/g1/machine/alerte/+",
+    "qos": "0",
+    "datatype": "auto-detect",
+    "broker": "g1m_broker",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 170,
+    "y": 760,
+    "wires": [
+      [
+        "g1d_alert_fmt"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_alert_fmt",
+    "type": "change",
+    "z": "g1m_tab",
+    "name": "texte alerte",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "$substringAfter(topic, \"alerte/\") & \" : \" & payload.niveau",
+        "tot": "jsonata"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 400,
+    "y": 760,
+    "wires": [
+      [
+        "g1d_text_alert"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_text_alert",
+    "type": "ui-text",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "order": 8,
+    "width": 6,
+    "height": 1,
+    "name": "",
+    "label": "Derniere alerte",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "style": false,
+    "font": "",
+    "fontSize": 16,
+    "color": "#717171",
+    "className": "",
+    "x": 660,
+    "y": 760,
+    "wires": []
+  },
+  {
+    "id": "g1d_btn_on",
+    "type": "ui-button",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "name": "",
+    "label": "ON",
+    "order": 9,
+    "width": 4,
+    "height": 1,
+    "emulateClick": false,
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "ON",
+    "payloadType": "str",
+    "topic": "topic",
+    "topicType": "msg",
+    "buttonColor": "",
+    "textColor": "",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 150,
+    "y": 830,
+    "wires": [
+      [
+        "g1m_out_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_btn_off",
+    "type": "ui-button",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "name": "",
+    "label": "OFF",
+    "order": 10,
+    "width": 4,
+    "height": 1,
+    "emulateClick": false,
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "OFF",
+    "payloadType": "str",
+    "topic": "topic",
+    "topicType": "msg",
+    "buttonColor": "",
+    "textColor": "",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 150,
+    "y": 880,
+    "wires": [
+      [
+        "g1m_out_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "g1d_btn_reset",
+    "type": "ui-button",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "name": "",
+    "label": "RESET",
+    "order": 11,
+    "width": 4,
+    "height": 1,
+    "emulateClick": false,
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "RESET",
+    "payloadType": "str",
+    "topic": "topic",
+    "topicType": "msg",
+    "buttonColor": "",
+    "textColor": "",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 150,
+    "y": 930,
+    "wires": [
+      [
+        "g1m_out_cmd"
+      ]
+    ]
+  },
+  {
+    "id": "g1t_fn",
+    "type": "function",
+    "z": "g1m_tab",
+    "name": "Calcul TRS (poste 8 h)",
+    "func": "// TRS (OEE-lite) par poste de 8 h : TRS = Disponibilite x Performance x Qualite\nconst CADENCE_NOMINALE = 60;            // pcs/min (cadence nominale du poste)\nconst POSTE_MS = 8 * 3600 * 1000;       // un poste = 8 h (le compteur repart a zero a chaque poste)\n\nconst nouveau = () => ({ nMar: 0, nMarOn: 0, nCadRun: 0, sumCadRun: 0, nReb: 0, sumReb: 0 });\nlet a = context.get(\"acc\") || nouveau();\nconst poste = Math.floor(Date.now() / POSTE_MS);\nif (context.get(\"poste\") !== poste) { a = nouveau(); context.set(\"poste\", poste); }\n\n// bouton \"Reinitialiser TRS\" du dashboard\nif (msg.payload === \"RESET_TRS\") {\n    context.set(\"acc\", nouveau());\n    node.status({ fill: \"grey\", shape: \"ring\", text: \"TRS reinitialise\" });\n    return null;\n}\n\nconst p = msg.payload;\nif (!p || typeof p !== \"object\") return null;\n\nif (p.grandeur === \"marche\") {                     // disponibilite : machine en marche ou non\n    a.nMar++;\n    if (p.valeur === 1) a.nMarOn++;\n} else if (p.grandeur === \"cadence\") {             // performance : cadence quand la machine produit\n    if (p.valeur > 0) { a.nCadRun++; a.sumCadRun += p.valeur; }\n} else if (p.grandeur === \"rebut\") {               // qualite : taux de rebut\n    a.nReb++; a.sumReb += p.valeur;\n} else {\n    return null;\n}\ncontext.set(\"acc\", a);\n\n// on calcule une fois par cycle, quand la trame \"marche\" arrive (derniere du cycle)\nif (p.grandeur !== \"marche\" || a.nMar === 0) return null;\n\nconst D = a.nMarOn / a.nMar;\nconst P = a.nCadRun ? Math.min(1, (a.sumCadRun / a.nCadRun) / CADENCE_NOMINALE) : 0;\nconst Q = a.nReb ? Math.max(0, 1 - (a.sumReb / a.nReb) / 100) : 1;\nconst trs = D * P * Q;\nconst pct = x => Math.round(x * 1000) / 10;\n\nnode.status({ fill: trs >= 0.85 ? \"green\" : (trs >= 0.6 ? \"yellow\" : \"red\"), shape: \"dot\", text: \"TRS \" + pct(trs) + \" %\" });\nreturn [\n    { payload: pct(trs) },\n    { payload: \"Disponibilite \" + pct(D) + \" %  |  Performance \" + pct(P) + \" %  |  Qualite \" + pct(Q) + \" %\" }\n];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 220,
+    "y": 900,
+    "wires": [
+      [
+        "g1t_gauge"
+      ],
+      [
+        "g1t_text"
+      ]
+    ]
+  },
+  {
+    "id": "g1t_gauge",
+    "type": "ui-gauge",
+    "z": "g1m_tab",
+    "name": "",
+    "group": "g1d_group",
+    "order": 3,
+    "width": 4,
+    "height": 4,
+    "gtype": "gauge-half",
+    "gstyle": "needle",
+    "title": "TRS (poste 8 h)",
+    "units": "%",
+    "icon": "",
+    "prefix": "",
+    "suffix": "",
+    "segments": [
+      {
+        "from": "0",
+        "color": "#ea5353"
+      },
+      {
+        "from": "60",
+        "color": "#e6e600"
+      },
+      {
+        "from": "85",
+        "color": "#5cd65c"
+      }
+    ],
+    "min": 0,
+    "max": 100,
+    "sizeThickness": 16,
+    "sizeGap": 4,
+    "sizeKeyThickness": 8,
+    "styleRounded": true,
+    "styleGlow": false,
+    "className": "",
+    "x": 520,
+    "y": 880,
+    "wires": []
+  },
+  {
+    "id": "g1t_text",
+    "type": "ui-text",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "order": 5,
+    "width": 6,
+    "height": 2,
+    "name": "",
+    "label": "Detail TRS",
+    "format": "{{msg.payload}}",
+    "layout": "col-center",
+    "style": false,
+    "font": "",
+    "fontSize": 14,
+    "color": "#717171",
+    "className": "",
+    "x": 520,
+    "y": 930,
+    "wires": []
+  },
+  {
+    "id": "g1t_btn",
+    "type": "ui-button",
+    "z": "g1m_tab",
+    "group": "g1d_group",
+    "name": "",
+    "label": "Reinitialiser TRS",
+    "order": 12,
+    "width": 4,
+    "height": 1,
+    "emulateClick": false,
+    "tooltip": "",
+    "color": "",
+    "bgcolor": "",
+    "className": "",
+    "icon": "",
+    "iconPosition": "left",
+    "payload": "RESET_TRS",
+    "payloadType": "str",
+    "topic": "topic",
+    "topicType": "msg",
+    "buttonColor": "",
+    "textColor": "",
+    "iconColor": "",
+    "enableClick": true,
+    "enablePointerdown": false,
+    "pointerdownPayload": "",
+    "pointerdownPayloadType": "str",
+    "enablePointerup": false,
+    "pointerupPayload": "",
+    "pointerupPayloadType": "str",
+    "x": 180,
+    "y": 980,
+    "wires": [
+      [
+        "g1t_fn"
+      ]
+    ]
+  }
+]
