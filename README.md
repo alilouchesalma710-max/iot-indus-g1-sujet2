@@ -39,7 +39,7 @@ Une alerte n'est publiée qu'au changement d'état.
 
 1. Installer Node.js LTS puis Node-RED : `npm install -g node-red`
 2. Installer la palette dashboard : menu ≡ → Manage palette → `@flowfuse/node-red-dashboard`
-3. Importer `nodered/flux_nodered_g1_machine_dashboard.json` (menu ≡ → Import), puis Deploy
+3. Importer `nodered/flux_nodered_g1_machine_dashboard_trs.json` (menu ≡ → Import), puis Deploy
 4. Lancer le simulateur : `pip install "paho-mqtt>=2,<3"` puis `python noeud/simulateur_sujet2.py`
    - `defaut` : la cadence chute, le rebut monte, la machine s'arrête
    - `ok` : retour à la normale · `q` : quitter proprement
