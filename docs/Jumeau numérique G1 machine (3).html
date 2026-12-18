@@ -1,0 +1,500 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Jumeau numérique G1 machine</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Maquette interactive d'un poste machine de production (ligne de convoyage, presse, bacs bons et rebuts) avec jauges de cadence, de rebut et de TRS, règles d'alerte, trames MQTT et commandes ON/OFF/RESET. Simulation dans le navigateur pour un projet IoT industriel, aussi appelée jumeau numérique ou HMI de supervision.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Concept: poste de supervision d'atelier. Une scène machine animée en haut, les instruments (jauges, TRS, courbe) dessous, la console MQTT en bas. */
+:root{
+  --bg:#eef0ee; --panel:#fbfbf9; --ink:#1b2320; --muted:#5d6a64; --line:#d3d9d5;
+  --metal:#9aa7a1; --metal-dark:#6c7872; --belt:#3a4440; --accent:#0b6e8a;
+  --ok:#1f8a4c; --warn:#c98a00; --bad:#c8372d; --ok-soft:#dff2e6; --warn-soft:#faefce; --bad-soft:#f8dcd9;
+  --scene:#e4e8e5;
+  --f-body:'IBM Plex Sans',system-ui,sans-serif; --f-mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121715; --panel:#1a211e; --ink:#e6ece8; --muted:#92a099; --line:#2c3632;
+  --metal:#6f7d77; --metal-dark:#4d5953; --belt:#0d1110; --accent:#4cb8d6;
+  --ok:#43c479; --warn:#e2a92a; --bad:#ef6a5f; --ok-soft:#173326; --warn-soft:#37300f; --bad-soft:#3b1a17;
+  --scene:#161c1a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121715; --panel:#1a211e; --ink:#e6ece8; --muted:#92a099; --line:#2c3632;
+  --metal:#6f7d77; --metal-dark:#4d5953; --belt:#0d1110; --accent:#4cb8d6;
+  --ok:#43c479; --warn:#e2a92a; --bad:#ef6a5f; --ok-soft:#173326; --warn-soft:#37300f; --bad-soft:#3b1a17;
+  --scene:#161c1a; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45;
+  padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:flex-end;justify-content:space-between}
+h1{font-size:24px;font-weight:600;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--muted);margin:2px 0 0;font-size:13px}
+.badge{font-family:var(--f-mono);font-size:11px;padding:4px 8px;border:1px solid var(--line);border-radius:4px;color:var(--muted);background:var(--panel)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+h2{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);margin:0 0 10px}
+.scene-head{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;margin-bottom:8px}
+.state{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--metal)}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.meta{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+canvas{display:block;width:100%;border-radius:6px;background:var(--scene)}
+#scene{aspect-ratio:1000/440}#flow{aspect-ratio:1000/540}
+.controls{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-start}
+.cgroup{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cgroup .lab{font-size:11px;color:var(--muted);font-family:var(--f-mono)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-weight:500;padding:8px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.prim{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{border-color:var(--bad);color:var(--bad)}
+.toggle{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.gauge{display:flex;flex-direction:column;align-items:center}
+.gauge svg{width:100%;max-width:260px}
+.gauge .cap{font-size:12px;color:var(--muted);text-align:center;margin-top:2px}
+.trs-bars{display:flex;flex-direction:column;gap:8px;margin-top:6px;width:100%}
+.bar{display:grid;grid-template-columns:96px 1fr 44px;gap:8px;align-items:center;font-size:12px}
+.bar i{display:block;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.bar i b{display:block;height:100%;background:var(--accent);width:0}
+.bar span:last-child{font-family:var(--f-mono);text-align:right}
+.grid2{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px}
+@media (max-width:820px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.rule{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:8px 0;border-top:1px solid var(--line)}
+.rule:first-of-type{border-top:0;padding-top:0}
+.rule b{font-weight:500}
+.rule small{grid-column:1;color:var(--muted);font-family:var(--f-mono);font-size:11px}
+.pill{font-family:var(--f-mono);font-size:11px;padding:2px 8px;border-radius:10px;background:var(--ok-soft);color:var(--ok);align-self:start;grid-row:1;grid-column:2}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+#last{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:13px}
+#log{font-family:var(--f-mono);font-size:11.5px;height:230px;overflow:auto;background:var(--scene);border-radius:6px;padding:8px 10px}
+#log div{white-space:nowrap;padding:1px 0}
+#log .t{color:var(--muted)}#log .a{color:var(--bad)}#log .r{color:var(--ok)}#log .c{color:var(--accent)}
+.note{font-size:12px;color:var(--muted);margin:8px 0 0}
+.stale{opacity:.4}
+.stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:10px}
+.stage{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--bg);transition:border-color .2s,background .2s}
+.stage.on{border-color:var(--accent);background:var(--panel)}
+.stage h3{margin:0;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+.stage h3 i{font-style:normal;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:12px}
+.stage b{display:block;font-family:var(--f-mono);font-size:20px;font-weight:500;margin:6px 0 2px}
+.stage small{color:var(--muted);font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--bg)}
+.kpi span{display:block;font-size:11px;color:var(--muted)}
+.kpi b{display:block;font-family:var(--f-mono);font-size:22px;font-weight:500;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi small{color:var(--muted);font-size:11px}
+.scrollx{overflow-x:auto}
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Jumeau numérique G1 machine</h1>
+      <p class="sub">Poste « machine » · Groupe G1 · Sujet 2 : suivi de production et TRS · Mundiapolis 2ACI</p>
+    </div>
+    <span class="badge">Simulation dans le navigateur : ce ne sont pas les vraies données</span>
+  </header>
+
+  <section class="panel" aria-label="Scène machine">
+    <div class="scene-head">
+      <span class="state"><span class="dot" id="stDot"></span><span id="stTxt">EN MARCHE</span></span>
+      <span class="meta" id="counts">bons 0 · rebuts 0</span>
+    </div>
+    <canvas id="scene" aria-label="Machine de production animée : convoyeur, presse, bac des bons, bac des rebuts"></canvas>
+    <div class="stages">
+      <div class="stage"><h3><i>1</i>Alimentation</h3><b id="s1">0 pièce/s</b><small>la trémie dépose les pièces brutes</small></div>
+      <div class="stage"><h3><i>2</i>Pressage</h3><b id="s2">0 coups/min</b><small>la presse estampe chaque pièce</small></div>
+      <div class="stage"><h3><i>3</i>Contrôle qualité</h3><b id="s3">—</b><small id="s3s">le scanner juge la pièce</small></div>
+      <div class="stage"><h3><i>4</i>Tri</h3><b id="s4">0 rebut</b><small id="s4s">le bras écarte les rebuts</small></div>
+    </div>
+    <p class="note">Parcours d'une pièce : brute (gris), estampée par la presse (bleu), contrôlée (vert si bonne, rouge si rebut). Un bras écarte les rebuts vers leur bac. La presse suit la cadence mesurée et la colonne lumineuse passe au rouge dès qu'une alerte est active.</p>
+  </section>
+
+  <section class="panel" aria-label="Chaîne de données">
+    <h2>Notre chaîne IoT : du poste au dashboard, et retour des commandes</h2>
+    <canvas id="flow" aria-label="Chaîne de données : poste, broker MQTT, Node-RED, dashboard, alertes, historique CSV"></canvas>
+    <p class="note">Chaque point est un message MQTT. Bleu : mesure (cadence, rebut, marche) vers Node-RED, puis vers le dashboard et le CSV. Rouge ou vert : alerte ou retour normal. Orange : commande ON, OFF ou RESET du dashboard vers le poste. Vert clair : accusé de réception sur …/cmd/ack.</p>
+  </section>
+
+  <section class="panel" aria-label="Commandes">
+    <div class="controls">
+      <div class="cgroup"><span class="lab">Dashboard · topic …/cmd</span>
+        <div class="btns"><button class="prim" id="bON">ON</button><button id="bOFF">OFF</button><button id="bRESET">RESET</button></div></div>
+      <div class="cgroup"><span class="lab">Terminal du simulateur</span>
+        <div class="btns"><button class="danger" id="bDef">defaut</button><button id="bOk">ok</button><button id="bQ">q (quitter)</button></div></div>
+      <div class="cgroup"><span class="lab">Réglage de la démo</span>
+        <label class="toggle"><input type="checkbox" id="fast" checked> Démo accélérée : rebut sur 30 s, arrêt après 20 s (réel : 10 min et 2 min)</label></div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Indicateurs de production">
+    <h2>Indicateurs de production (depuis le démarrage)</h2>
+    <div class="kpis">
+      <div class="kpi"><span>Pièces produites</span><b id="kTot">0</b><small id="kTotS">bons + rebuts</small></div>
+      <div class="kpi"><span>Pièces bonnes</span><b id="kGood">0</b><small>conformes</small></div>
+      <div class="kpi"><span>Taux de rebut cumulé</span><b id="kReb">0 %</b><small>seuil d'alerte 5 %</small></div>
+      <div class="kpi"><span>Cadence moyenne</span><b id="kCad">0</b><small>pcs/min, hors arrêts</small></div>
+      <div class="kpi"><span>Débit horaire</span><b id="kHr">0</b><small>pcs/h à la cadence actuelle</small></div>
+      <div class="kpi"><span>Temps de marche</span><b id="kRun">00:00</b><small>mm:ss</small></div>
+      <div class="kpi"><span>Temps d'arrêt</span><b id="kStop">00:00</b><small>mm:ss</small></div>
+      <div class="kpi"><span>Alertes déclenchées</span><b id="kAl">0</b><small id="kAlS">aucune active</small></div>
+    </div>
+  </section>
+
+  <section class="grid3" aria-label="Instruments">
+    <div class="panel gauge"><h2 style="align-self:flex-start">Cadence</h2><svg id="gCad" viewBox="0 0 200 138"></svg><div class="cap">seuil d'alerte 30 pcs/min · nominal 60</div></div>
+    <div class="panel gauge"><h2 style="align-self:flex-start">Rebut</h2><svg id="gReb" viewBox="0 0 200 138"></svg><div class="cap">seuil d'alerte 5 % en moyenne</div></div>
+    <div class="panel gauge"><h2 style="align-self:flex-start">TRS (poste de 8 h)</h2><svg id="gTrs" viewBox="0 0 200 138"></svg>
+      <div class="trs-bars">
+        <div class="bar"><span>Disponibilité</span><i><b id="bD"></b></i><span id="vD">0 %</span></div>
+        <div class="bar"><span>Performance</span><i><b id="bP"></b></i><span id="vP">0 %</span></div>
+        <div class="bar"><span>Qualité</span><i><b id="bQl"></b></i><span id="vQ">0 %</span></div>
+      </div>
+      <div class="cap" style="margin-top:8px"><button id="bTRS" style="padding:4px 10px;font-size:12px">Réinitialiser TRS</button></div>
+    </div>
+  </section>
+
+  <section class="grid2">
+    <div class="panel"><h2>Cadence, 5 dernières minutes</h2><canvas id="chart" style="aspect-ratio:700/230"></canvas></div>
+    <div class="panel"><h2>Règles d'alerte</h2>
+      <div class="rule"><b>Cadence basse</b><span class="pill" id="pC">Normal</span><small id="dC">cadence ≥ 30 pcs/min</small></div>
+      <div class="rule"><b>Rebut élevé</b><span class="pill" id="pR">Normal</span><small id="dR">moyenne ≤ 5 %</small></div>
+      <div class="rule"><b>Arrêt prolongé</b><span class="pill" id="pA">Normal</span><small id="dA">machine en marche</small></div>
+      <div id="last">Dernière alerte : <b id="lastTxt">aucune</b></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Trames MQTT · mundiapolis/2aci/indus/g1/machine/…</h2>
+    <div id="log" role="log"></div>
+    <p class="note">Format de chaque mesure : {groupe, grandeur, valeur, unite, ts_ms, seq}. L'état <code>etat</code> est retenu et le testament le passe à offline si le simulateur s'arrête brutalement.</p>
+  </section>
+</div>
+
+<script>
+(function(){
+const ROOT='mundiapolis/2aci/indus/g1/machine/';
+const NOMINAL=60, PERIODE=2000;
+const $=id=>document.getElementById(id);
+const sim={up:true,running:true,defect:false,seq:0,nGood:0,nBad:0,runS:0,stopS:0,nAl:0};
+const al={cadence:false,rebut:false,arret:false};
+let rebHist=[], stopSince=null, hist=[], acc, last={cad:0,reb:0,mar:1};
+const newAcc=()=>({nMar:0,nOn:0,nRun:0,sRun:0,nReb:0,sReb:0}); acc=newAcc();
+const rnd=()=>Math.random()*2-1;
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* ---------- gauges ---------- */
+const NS='http://www.w3.org/2000/svg';
+function mk(tag,at,parent){const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);parent&&parent.appendChild(e);return e}
+function pt(t,r){const th=Math.PI*(1-t);return [100+r*Math.cos(th),100-r*Math.sin(th)]}
+function gauge(svg,{min,max,segs,unit,dec}){
+  const colors={r:'var(--bad)',y:'var(--warn)',g:'var(--ok)'};
+  segs.forEach(([a,b,c])=>{const [x0,y0]=pt((a-min)/(max-min),80),[x1,y1]=pt((b-min)/(max-min),80);
+    mk('path',{d:`M${x0} ${y0} A80 80 0 0 1 ${x1} ${y1}`,fill:'none',stroke:colors[c],'stroke-width':14,opacity:.35},svg)});
+  const arc=mk('path',{fill:'none','stroke-width':14,'stroke-linecap':'butt'},svg);
+  const needle=mk('line',{x1:100,y1:100,x2:100,y2:40,stroke:'var(--ink)','stroke-width':3,'stroke-linecap':'round'},svg);
+  mk('circle',{cx:100,cy:100,r:6,fill:'var(--ink)'},svg);
+  const txt=mk('text',{x:100,y:131,'text-anchor':'middle','font-size':22,'font-weight':600,fill:'var(--ink)','font-family':'IBM Plex Mono, monospace'},svg);
+  mk('text',{x:20,y:114,'text-anchor':'middle','font-size':9,fill:'var(--muted)'},svg).textContent=min;
+  mk('text',{x:180,y:114,'text-anchor':'middle','font-size':9,fill:'var(--muted)'},svg).textContent=max;
+  return {set(v){
+    const t=Math.max(0,Math.min(1,(v-min)/(max-min)));
+    const [x,y]=pt(t,62);needle.setAttribute('x2',x);needle.setAttribute('y2',y);
+    const seg=segs.find(s=>v>=s[0]&&v<=s[1])||segs[segs.length-1];
+    const [x0,y0]=pt(0,80),[x1,y1]=pt(t,80);
+    arc.setAttribute('d',t<=0.001?'':`M${x0} ${y0} A80 80 0 0 1 ${x1} ${y1}`);
+    arc.setAttribute('stroke',colors[seg[2]]);
+    txt.textContent=v.toFixed(dec)+' '+unit;}};
+}
+const gC=gauge($('gCad'),{min:0,max:80,unit:'',dec:1,segs:[[0,30,'r'],[30,45,'y'],[45,80,'g']]});
+const gR=gauge($('gReb'),{min:0,max:15,unit:'%',dec:2,segs:[[0,5,'g'],[5,15,'r']]});
+const gT=gauge($('gTrs'),{min:0,max:100,unit:'%',dec:0,segs:[[0,60,'r'],[60,85,'y'],[85,100,'g']]});
+gC.set(0);gR.set(0);gT.set(0);
+
+/* ---------- log ---------- */
+const logEl=$('log');
+const hhmmss=d=>d.toTimeString().slice(0,8);
+function log(cls,topic,payload,flag){
+  const d=document.createElement('div');
+  d.innerHTML=`<span class="t">${hhmmss(new Date())}</span>  <span class="${cls}">${topic}</span> ${payload}${flag?'  <span class="t">['+flag+']</span>':''}`;
+  logEl.appendChild(d);while(logEl.children.length>80)logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop=logEl.scrollHeight;}
+function pub(sub,obj,flag,cls){log(cls||'c','…/'+sub,typeof obj==='string'?obj:JSON.stringify(obj),flag)}
+function frame(g,v,u){return {groupe:'G1',grandeur:g,valeur:v,unite:u,ts_ms:Date.now(),seq:++sim.seq}}
+
+/* ---------- logic: one frame every 2 s ---------- */
+function windows(){return $('fast').checked?{reb:30000,arret:20000}:{reb:600000,arret:120000}}
+function setPill(id,dId,on,txt){const p=$(id);p.textContent=on?'ALERTE':'Normal';p.classList.toggle('bad',on);$(dId).textContent=txt}
+function alerte(g,etat,val,seuil){
+  const o={groupe:'G1',grandeur:g,etat,valeur:val,seuil,ts_ms:Date.now()};
+  if(etat==='ALERTE')sim.nAl++;
+  spawnAlert(etat==='ALERTE');
+  pub('alerte/'+g,o,null,etat==='ALERTE'?'a':'r');
+  $('lastTxt').textContent=`${g} ${etat==='ALERTE'?'ALERTE':'retour normal'} à ${hhmmss(new Date())}`;}
+function tick(){
+  if(!sim.up)return;
+  const now=Date.now(), W=windows();
+  let cad=0,reb=0,mar=sim.running?1:0;
+  if(sim.running){
+    cad=sim.defect?Math.max(0,24+rnd()*7):NOMINAL+rnd()*3;
+    reb=sim.defect?Math.max(0,9+rnd()*3):Math.max(0,2+rnd()*0.7);}
+  cad=+cad.toFixed(1);reb=+reb.toFixed(2);last={cad,reb,mar};
+  pub('cadence',frame('cadence',cad,'pcs/min'));
+  pub('rebut',frame('rebut',reb,'%'));
+  pub('marche',frame('marche',mar,'bool'));
+  spawnData();csvRows+=3;
+  // alertes (publiées seulement au changement d'état)
+  const lowC=cad<30;
+  if(lowC!==al.cadence){al.cadence=lowC;alerte('cadence',lowC?'ALERTE':'RETOUR_NORMAL',cad,30)}
+  setPill('pC','dC',al.cadence,`dernière mesure ${cad} pcs/min, seuil 30`);
+  rebHist.push({t:now,v:reb});rebHist=rebHist.filter(x=>now-x.t<=W.reb);
+  const mean=rebHist.reduce((s,x)=>s+x.v,0)/rebHist.length;
+  const hiR=mean>5;
+  if(hiR!==al.rebut){al.rebut=hiR;alerte('rebut',hiR?'ALERTE':'RETOUR_NORMAL',+mean.toFixed(2),5)}
+  setPill('pR','dR',al.rebut,`moyenne ${mean.toFixed(1)} % sur ${W.reb/1000>=60?W.reb/60000+' min':W.reb/1000+' s'}, seuil 5 %`);
+  let arret=false,since=0;
+  if(!mar){if(stopSince==null)stopSince=now;since=now-stopSince;arret=since>W.arret}else stopSince=null;
+  if(arret!==al.arret){al.arret=arret;alerte('marche',arret?'ALERTE':'RETOUR_NORMAL',mar,W.arret/1000)}
+  setPill('pA','dA',al.arret,mar?'machine en marche':`à l'arrêt depuis ${Math.round(since/1000)} s, seuil ${W.arret/1000} s`);
+  // TRS
+  if(mar)sim.runS+=PERIODE/1000;else sim.stopS+=PERIODE/1000;
+  acc.nMar++;if(mar)acc.nOn++;
+  if(cad>0){acc.nRun++;acc.sRun+=cad}
+  acc.nReb++;acc.sReb+=reb;
+  updateTRS();
+  hist.push({t:now,v:cad});hist=hist.filter(x=>now-x.t<=300000);
+  updateUI();
+}
+function updateTRS(){
+  const D=acc.nMar?acc.nOn/acc.nMar:0;
+  const P=acc.nRun?Math.min(1,(acc.sRun/acc.nRun)/NOMINAL):0;
+  const Q=acc.nReb?Math.max(0,1-(acc.sReb/acc.nReb)/100):1;
+  const trs=D*P*Q*100;
+  gT.set(trs);lastTrs=trs;
+  [['D',D],['P',P],['Q',Q]].forEach(([k,v])=>{const b=k==='Q'?'bQl':'b'+k;$(b).style.width=(v*100)+'%';$('v'+k).textContent=Math.round(v*100)+' %'});
+}
+function updateUI(){
+  gC.set(last.cad);gR.set(last.reb);
+  const any=al.cadence||al.rebut||al.arret;
+  const dot=$('stDot'),tx=$('stTxt');
+  if(!sim.up){dot.className='dot';tx.textContent='HORS LIGNE (offline)'}
+  else if(last.mar){dot.className='dot '+(any?'bad':'ok');tx.textContent=any?'EN MARCHE · ALERTE':'EN MARCHE'}
+  else{dot.className='dot '+(any?'bad':'warn');tx.textContent=any?'ARRÊT · ALERTE':'ARRÊT'}
+  ['gCad','gReb','gTrs'].forEach(i=>$(i).classList.toggle('stale',!sim.up));
+  $('counts').textContent=`bons ${sim.nGood} · rebuts ${sim.nBad}`;
+  const tot=sim.nGood+sim.nBad,mmss=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.round(t%60)).padStart(2,'0');
+  $('kTot').textContent=tot;$('kGood').textContent=sim.nGood;
+  $('kReb').textContent=(tot?sim.nBad/tot*100:0).toFixed(1)+' %';
+  $('kCad').textContent=(acc.nRun?acc.sRun/acc.nRun:0).toFixed(1);
+  $('kHr').textContent=Math.round(last.cad*60);
+  $('kRun').textContent=mmss(sim.runS);$('kStop').textContent=mmss(sim.stopS);
+  $('s1').textContent=(sim.running&&sim.up?last.cad/60:0).toFixed(1)+' pièce/s';
+  $('s2').textContent=Math.round(sim.running&&sim.up?last.cad:0)+' coups/min';
+  $('s3').textContent=lastVerdict==='—'?'—':'dernière : '+lastVerdict;$('s3s').textContent='rebut mesuré '+last.reb.toFixed(1)+' %';
+  $('s4').textContent=sim.nBad+(sim.nBad>1?' rebuts':' rebut');$('s4s').textContent=sim.nGood+' bons livrés';
+  $('kAl').textContent=sim.nAl;$('kAlS').textContent=any?'au moins une active':'aucune active';
+  drawChart();
+}
+
+/* ---------- commands ---------- */
+function cmd(c){
+  pub('cmd',c,null,'c');spawnCmd();
+  if(!sim.up){return}
+  if(c==='ON')sim.running=true;
+  if(c==='OFF')sim.running=false;
+  if(c==='RESET'){sim.running=true;sim.defect=false;sim.nGood=0;sim.nBad=0;sim.runS=0;sim.stopS=0;sim.nAl=0;acc=newAcc();}
+  pub('cmd/ack',c,null,'r');spawnAck();
+  tick();
+}
+$('bON').onclick=()=>cmd('ON');$('bOFF').onclick=()=>cmd('OFF');$('bRESET').onclick=()=>cmd('RESET');
+$('bDef').onclick=()=>{if(sim.up){sim.defect=true;tick()}};
+$('bOk').onclick=()=>{if(sim.up){sim.defect=false;tick()}};
+$('bTRS').onclick=()=>{acc=newAcc();updateTRS();log('c','dashboard','RESET_TRS (compteurs du poste remis à zéro)')};
+$('bQ').onclick=()=>{
+  sim.up=!sim.up;$('bQ').textContent=sim.up?'q (quitter)':'Relancer le simulateur';
+  if(sim.up){pub('etat','online','retained',  'r');tick()}
+  else{pub('etat','offline','retained · testament','a');updateUI()}};
+
+/* ---------- chart ---------- */
+function setupCanvas(c){const dpr=Math.min(2,window.devicePixelRatio||1);const w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==Math.round(w*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+  const x=c.getContext('2d');x.setTransform(c.width/w,0,0,c.height/h,0,0);return [x,w,h]}
+function drawChart(){
+  const [x,w,h]=setupCanvas($('chart'));x.clearRect(0,0,w,h);
+  const L=34,R=8,T=8,B=20,pw=w-L-R,ph=h-T-B,ymax=80;
+  x.font='10px IBM Plex Mono, monospace';x.textBaseline='middle';
+  x.strokeStyle=css('--line');x.fillStyle=css('--muted');x.lineWidth=1;
+  [0,20,40,60,80].forEach(v=>{const y=T+ph*(1-v/ymax);x.beginPath();x.moveTo(L,y);x.lineTo(w-R,y);x.stroke();x.textAlign='right';x.fillText(v,L-6,y)});
+  x.textAlign='center';x.textBaseline='top';
+  ['-5 min','-4','-3','-2','-1','now'].forEach((s,i)=>x.fillText(s,L+pw*i/5-(i===5?8:0),h-B+5));
+  const y30=T+ph*(1-30/ymax);x.setLineDash([5,4]);x.strokeStyle=css('--bad');x.beginPath();x.moveTo(L,y30);x.lineTo(w-R,y30);x.stroke();x.setLineDash([]);
+  x.fillStyle=css('--bad');x.textAlign='left';x.textBaseline='bottom';x.fillText('seuil 30',L+4,y30-2);
+  if(!hist.length)return;
+  const now=Date.now();x.strokeStyle=css('--accent');x.lineWidth=2;x.lineJoin='round';x.beginPath();
+  hist.forEach((p,i)=>{const px=L+pw*(1-(now-p.t)/300000),py=T+ph*(1-p.v/ymax);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke();
+  const p=hist[hist.length-1];x.fillStyle=css('--accent');x.beginPath();x.arc(L+pw*(1-(now-p.t)/300000),T+ph*(1-p.v/ymax),3.5,0,7);x.fill();
+}
+
+/* ---------- scene ---------- */
+const parts=[];let spawnAcc=0,phase=0,belt=0,lastT=performance.now(),flap=0,scan=0,lastVerdict='—';
+const flash=[0,0,0,0];
+const SX0=175,STX=380,CTL=575,DIV=735,END=905,BY=292,PS=40;
+function rr(x,X,Y,w,h,r){x.beginPath();x.roundRect?x.roundRect(X,Y,w,h,r):x.rect(X,Y,w,h)}
+function tag(x,t,X,Y,fg,bg,fs){x.font='600 '+(fs||15)+'px IBM Plex Sans, sans-serif';const w=x.measureText(t).width+24;
+  x.fillStyle=bg;rr(x,X-w/2,Y-14,w,28,14);x.fill();x.fillStyle=fg;x.textAlign='center';x.textBaseline='middle';x.fillText(t,X,Y+1);x.textBaseline='alphabetic'}
+function scene(ts){
+  const dt=Math.min(.05,(ts-lastT)/1000);lastT=ts;
+  const c=$('scene');setupCanvas(c);const x=c.getContext('2d');x.setTransform(c.width/1000,0,0,c.height/440,0,0);
+  x.clearRect(0,0,1000,440);
+  const ink=css('--ink'),metal=css('--metal'),dark=css('--metal-dark'),beltC=css('--belt'),ok=css('--ok'),bad=css('--bad'),warn=css('--warn'),muted=css('--muted'),accent=css('--accent'),line=css('--line'),bg=css('--scene');
+  const run=sim.up&&sim.running;
+  if(run){belt+=dt*110;phase+=dt*(last.cad/60)*Math.PI*2;
+    spawnAcc+=dt*last.cad/60;
+    while(spawnAcc>=1){spawnAcc-=1;parts.push({x:SX0,y:BY-PS,vy:0,bad:Math.random()<last.reb/100,fall:false,scanned:false,pressed:false});flash[0]=1}}
+  let flapTarget=0;scan=Math.max(0,scan-dt*2.5);
+  for(const p of parts){
+    if(p.fall){p.vy+=900*dt;p.y+=p.vy*dt;continue}
+    if(run)p.x+=110*dt;
+    if(!p.pressed&&p.x>=STX){p.pressed=true;flash[1]=1}
+    if(!p.scanned&&p.x>=CTL){p.scanned=true;scan=1;flash[2]=1;lastVerdict=p.bad?'REBUT':'BON'}
+    if(p.bad&&p.x>DIV-70&&p.x<DIV+14)flapTarget=1;
+    if(p.bad&&p.x>=DIV){p.fall=true;p.x=DIV;p.vy=60;flash[3]=1}
+    else if(!p.bad&&p.x>=END){p.fall=true;p.x=END}
+  }
+  flap+=(flapTarget-flap)*Math.min(1,dt*14);
+  for(let i=parts.length-1;i>=0;i--){const p=parts[i];
+    if(p.fall&&p.y>350){p.bad?sim.nBad++:sim.nGood++;parts.splice(i,1)}}
+  // floor
+  x.fillStyle=line;x.fillRect(0,412,1000,28);
+  // hopper
+  x.fillStyle=metal;x.beginPath();x.moveTo(60,80);x.lineTo(230,80);x.lineTo(205,225);x.lineTo(85,225);x.closePath();x.fill();
+  x.fillStyle=dark;x.fillRect(85,225,120,12);
+  for(let i=0;i<4;i++){x.fillStyle='rgba(255,255,255,.28)';rr(x,100+i*30,100+(i%2)*28,24,24,4);x.fill()}
+  // belt and legs
+  x.fillStyle=dark;[100,330,500,640,800,930].forEach(lx=>x.fillRect(lx,BY+20,12,120));
+  x.fillStyle=beltC;rr(x,40,BY,920,22,11);x.fill();
+  x.strokeStyle=metal;x.lineWidth=2.5;x.setLineDash([12,16]);x.lineDashOffset=-belt%28;x.beginPath();x.moveTo(52,BY+11);x.lineTo(948,BY+11);x.stroke();x.setLineDash([]);
+  [40,960].forEach(rx=>{x.fillStyle=metal;x.beginPath();x.arc(rx,BY+11,17,0,7);x.fill();x.strokeStyle=ink;x.lineWidth=2;x.beginPath();const a=belt/16;x.moveTo(rx,BY+11);x.lineTo(rx+12*Math.cos(a),BY+11+12*Math.sin(a));x.stroke()});
+  // bins
+  x.fillStyle=css('--bad-soft');x.strokeStyle=bad;x.lineWidth=3;rr(x,DIV-65,352,130,60,5);x.fill();x.stroke();
+  x.fillStyle=bad;x.textAlign='center';x.font='600 14px IBM Plex Sans, sans-serif';x.fillText('REBUTS',DIV,374);x.font='600 22px IBM Plex Mono, monospace';x.fillText(sim.nBad,DIV,402);
+  x.fillStyle=css('--ok-soft');x.strokeStyle=ok;rr(x,END-55,352,130,60,5);x.fill();x.stroke();
+  x.fillStyle=ok;x.font='600 14px IBM Plex Sans, sans-serif';x.fillText('BONS',END+10,374);x.font='600 22px IBM Plex Mono, monospace';x.fillText(sim.nGood,END+10,402);
+  // press
+  x.fillStyle=metal;x.fillRect(STX-78,100,18,BY-100);x.fillRect(STX+60,100,18,BY-100);
+  x.fillStyle=dark;rr(x,STX-90,78,180,30,5);x.fill();
+  const stroke=run?(Math.sin(phase)*.5+.5):0;const py=124+stroke*104;
+  x.fillStyle=ink;x.fillRect(STX-7,108,14,py-108);x.fillStyle=dark;rr(x,STX-38,py,76,20,4);x.fill();
+  if(stroke>.85){x.fillStyle=warn;for(let i=0;i<4;i++){x.beginPath();x.arc(STX-30+i*20,BY-6,2.5,0,7);x.fill()}}
+  // control station
+  x.strokeStyle=metal;x.lineWidth=14;x.beginPath();x.moveTo(CTL-48,BY);x.lineTo(CTL-48,160);x.quadraticCurveTo(CTL-48,142,CTL-30,142);x.lineTo(CTL+30,142);x.quadraticCurveTo(CTL+48,142,CTL+48,160);x.lineTo(CTL+48,BY);x.stroke();
+  x.fillStyle=dark;rr(x,CTL-30,142,60,18,4);x.fill();
+  const sc=scan>0?scan:0;x.fillStyle=sc>0?`rgba(200,55,45,${.4+sc*.6})`:line;x.fillRect(CTL-34,160,68,4);
+  if(sc>0){x.fillStyle=`rgba(200,55,45,${sc*.28})`;x.beginPath();x.moveTo(CTL-30,164);x.lineTo(CTL+30,164);x.lineTo(CTL+42,BY-2);x.lineTo(CTL-42,BY-2);x.closePath();x.fill()}
+  // diverter
+  x.save();x.translate(DIV-42,BY-20);x.rotate(flap*.8);x.fillStyle=bad;rr(x,0,-4,76,8,4);x.fill();x.restore();
+  x.fillStyle=dark;x.beginPath();x.arc(DIV-42,BY-20,7,0,7);x.fill();
+  // parts
+  for(const p of parts){
+    let col=metal;if(p.pressed)col=accent;if(p.scanned)col=p.bad?bad:ok;
+    x.fillStyle=col;rr(x,p.x-PS/2,p.y,PS,PS,6);x.fill();
+    if(p.pressed){x.strokeStyle='rgba(255,255,255,.6)';x.lineWidth=2.5;x.strokeRect(p.x-11,p.y+10,22,20)}
+    else{x.fillStyle='rgba(255,255,255,.3)';x.fillRect(p.x-13,p.y+6,16,6)}
+    if(p.scanned&&p.x<CTL+90){x.fillStyle='#fff';x.font='700 18px IBM Plex Sans, sans-serif';x.textAlign='center';x.fillText(p.bad?'✕':'✓',p.x,p.y+27)}
+  }
+  // tower light
+  const any=al.cadence||al.rebut||al.arret;
+  const tx=275;x.fillStyle=dark;x.fillRect(tx-4,150,8,BY-150);
+  [[any,bad,164],[!any&&sim.up&&!sim.running,warn,194],[!any&&sim.up&&sim.running,ok,224]].forEach(([on,col,cy])=>{
+    x.fillStyle=on?col:line;x.beginPath();x.arc(tx,cy,13,0,7);x.fill();
+    if(on){x.globalAlpha=.25;x.beginPath();x.arc(tx,cy,22,0,7);x.fill();x.globalAlpha=1}});
+  // stage tags
+  [['1',130],['2',STX],['3',CTL],['4',DIV-30]].forEach(([n,sx])=>{x.fillStyle=accent;x.beginPath();x.arc(sx,40,17,0,7);x.fill();x.fillStyle='#fff';x.font='700 18px IBM Plex Sans, sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(n,sx,41);x.textBaseline='alphabetic'});
+  if(sim.up&&!sim.running)tag(x,'MACHINE À L\'ARRÊT',STX+100,BY-135,'#fff',bad,16);
+  if(sim.up&&sim.running&&sim.defect)tag(x,'DÉFAUT : cadence en baisse, rebuts en hausse',700,40,'#fff',warn,15);
+  if(!sim.up){x.fillStyle='rgba(0,0,0,.4)';x.fillRect(0,0,1000,440);x.fillStyle='#fff';x.textAlign='center';x.font='600 30px IBM Plex Sans, sans-serif';x.fillText('SIMULATEUR HORS LIGNE · etat = offline',500,220)}
+  // stage cards
+  document.querySelectorAll('.stage').forEach((e,i)=>{flash[i]=Math.max(0,flash[i]-dt*2.2);e.classList.toggle('on',flash[i]>0)});
+  drawFlow(dt);
+  requestAnimationFrame(scene);
+}
+
+/* ---------- data chain ---------- */
+const pk=[];let csvRows=0,lastTrs=0;
+const poly=a=>a;
+function spawnData(){[0,1].forEach(j=>{for(let k=0;k<2;k++)pk.push({pts:[[225,195],[280,195],[495,195],[550,195],[785,195],[800,j?212:325],[840,j?212:325]],d:-k*34,col:'--accent'})})}
+function spawnAlert(on){pk.push({pts:[[225,195],[280,195],[495,195],[550,195],[785,195],[800,97],[840,97]],d:-6,col:on?'--bad':'--ok'})}
+function spawnCmd(){pk.push({pts:[[915,380],[915,430],[120,430],[120,350]],d:0,col:'--warn'})}
+function spawnAck(){pk.push({pts:[[60,350],[60,490],[387,490],[387,350]],d:-420,col:'--ok'})}
+function flowAt(pts,d){let rem=d;for(let i=0;i<pts.length-1;i++){const [a,b]=[pts[i],pts[i+1]],L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(rem<=L){const t=rem/L;return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]}rem-=L}return null}
+function drawFlow(dt){
+  const c=$('flow');if(!c)return;setupCanvas(c);const x=c.getContext('2d');x.setTransform(c.width/1000,0,0,c.height/540,0,0);x.clearRect(0,0,1000,540);
+  const accent=css('--accent'),muted=css('--muted'),ink=css('--ink'),panel=css('--panel'),bad=css('--bad'),ok=css('--ok'),warn=css('--warn'),metal=css('--metal');
+  const SANS='IBM Plex Sans, sans-serif',MONO='IBM Plex Mono, monospace';
+  const T=(t,X,Y,font,col,al)=>{x.font=font;x.fillStyle=col;x.textAlign=al||'left';x.fillText(t,X,Y)};
+  const card=(X,Y,W,H,layer,title,hot)=>{x.fillStyle=panel;x.strokeStyle=hot?bad:accent;x.lineWidth=2;rr(x,X,Y,W,H,9);x.fill();x.stroke();
+    T(layer,X+12,Y+20,'600 11px '+MONO,accent);T(title,X+12,Y+42,'700 17px '+SANS,ink)};
+  const arrow=(pts,col,dash)=>{x.strokeStyle=col;x.lineWidth=2;x.setLineDash(dash?[6,5]:[]);x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)x.lineTo(pts[i][0],pts[i][1]);x.stroke();x.setLineDash([]);
+    const [p,q]=[pts[pts.length-2],pts[pts.length-1]],an=Math.atan2(q[1]-p[1],q[0]-p[0]);x.fillStyle=col;x.beginPath();x.moveTo(q[0],q[1]);x.lineTo(q[0]-10*Math.cos(an-.4),q[1]-10*Math.sin(an-.4));x.lineTo(q[0]-10*Math.cos(an+.4),q[1]-10*Math.sin(an+.4));x.fill()};
+  const anyAl=al.cadence||al.rebut||al.arret;
+  // links
+  arrow([[225,195],[280,195]],metal);arrow([[495,195],[550,195]],metal);
+  arrow([[785,195],[800,97],[840,97]],metal);arrow([[785,195],[840,212]],metal);arrow([[785,195],[800,325],[840,325]],metal);
+  arrow([[915,380],[915,430],[120,430],[120,350]],warn,true);
+  arrow([[60,350],[60,490],[387,490],[387,350]],ok,true);
+  ['…/cadence','…/rebut','…/marche','…/etat'].forEach((t,i)=>T(t,252,150+i*11,'500 9px '+MONO,muted,'center'));
+  T('…/machine/+',522,184,'500 8.5px '+MONO,muted,'center');
+  T('…/cmd  (ON · OFF · RESET)',520,421,'600 12px '+MONO,warn,'center');
+  T('…/cmd/ack  (accusé de réception)',225,481,'600 12px '+MONO,ok,'center');
+  // packets
+  for(let i=pk.length-1;i>=0;i--){const p=pk[i];p.d+=dt*260;if(p.d<0)continue;const pos=flowAt(p.pts,p.d);
+    if(!pos){pk.splice(i,1);continue}
+    const col=css(p.col);x.globalAlpha=.3;x.fillStyle=col;x.beginPath();x.arc(pos[0],pos[1],9,0,7);x.fill();x.globalAlpha=1;x.beginPath();x.arc(pos[0],pos[1],5,0,7);x.fill()  // 2 poste
+  card(10,40,215,310,'COUCHE 2 · POSTE','Poste machine');x.save();x.translate(0,32);
+  T('simulateur_sujet2.py',22,86,'500 12px '+MONO,muted);T('Python 3.11 · paho-mqtt',22,103,'500 12px '+MONO,muted);
+  T('Publie toutes les 2 s :',22,134,'600 13px '+SANS,ink);
+  T('cadence  (pcs/min)',22,155,'500 13px '+MONO,ink);T('rebut    (%)',22,173,'500 13px '+MONO,ink);T('marche   (0 / 1)',22,191,'500 13px '+MONO,ink);
+  T('Écoute …/cmd',22,222,'600 13px '+SANS,ink);
+  T(sim.up?'état : online (retenu)':'état : offline (testament)',22,252,'600 13px '+SANS,sim.up?ok:bad);
+  T(`seq ${sim.seq}`,22,274,'500 12px '+MONO,muted);
+  T(sim.defect&&sim.up?'mode défaut actif':'valeur nominale : 60',22,296,'500 12px '+MONO,sim.defect&&sim.up?bad:muted);
+  x.restore();
+  // 3 broker
+  card(280,40,215,310,'COUCHE 3 · RÉSEAU','Broker MQTT');x.save();x.translate(0,32);
+  T('broker.hivemq.com:1883',292,86,'500 12px '+MONO,muted);T('public, sans mot de passe',292,103,'500 12px '+MONO,muted);
+  T('Racine des topics :',292,134,'600 13px '+SANS,ink);
+  T('mundiapolis/2aci/',292,155,'500 12px '+MONO,ink);T('indus/g1/machine/',292,171,'500 12px '+MONO,ink);
+  T('etat : message retenu',292,208,'500 13px '+MONO,ink);T('testament : offline',292,226,'500 13px '+MONO,ink);
+  T('alerte/<grandeur>',292,244,'500 13px '+MONO,ink);
+  T('Le broker ne calcule rien :',292,284,'500 12px '+SANS,muted);T('il transmet les messages.',292,300,'500 12px '+SANS,muted);
+  x.restore();
+  // 4 node-red
+  card(550,20,235,360,'COUCHE 4 · TRAITEMENT','Node-RED (37 nœuds)',anyAl);x.save();x.translate(0,16);
+  T('Trois règles d\'alerte :',562,78,'600 13px '+SANS,ink);
+  [['cadence < 30',al.cadence],['rebut 10 min > 5 %',al.rebut],['arrêt > 2 min',al.arret]].forEach(([t,on],i)=>{const y=102+i*28;
+    x.fillStyle=on?bad:ok;x.beginPath();x.arc(570,y-4,6,0,7);x.fill();T(t,584,y,'500 12px '+MONO,ink);T(on?'ALERTE':'normal',772,y,'600 10px '+MONO,on?bad:ok,'right')});
+  T('Calcul du TRS :',562,208,'600 13px '+SANS,ink);T('D × P × Q',562,228,'500 13px '+MONO,ink);
+  T(`${lastTrs.toFixed(0)} %`,772,236,'700 28px '+MONO,accent,'right');
+  T('Écrit le fichier CSV',562,282,'500 13px '+SANS,ink);T('Publie les alertes',562,302,'500 13px '+SANS,ink);T('Reçoit les boutons du dashboard',562,322,'500 13px '+SANS,ink);
+  T(`dernière mesure : cadence ${last.cad.toFixed(1)}`,562,348,'500 11px '+MONO,muted);
+  x.restore();
+  // 5 outputs
+  card(840,40,150,115,'COUCHE 5','Alertes',anyAl);x.save();x.translate(0,10);T('…/alerte/<grandeur>',850,100,'500 10px '+MONO,muted);T(`${sim.nAl} déclenchée(s)`,850,122,'600 12px '+MONO,anyAl?bad:ink);T('ALERTE · RETOUR_NORMAL',850,138,'500 9px '+MONO,muted);
+  x.restore();card(840,165,150,95,'COUCHE 5','Historique');x.save();x.translate(0,22);T('historique_g1_machine.csv',850,202,'500 8px '+MONO,muted);T(`${csvRows} lignes`,850,224,'600 12px '+MONO,ink);
+  x.restore();card(840,270,150,110,'COUCHE 5','Dashboard');x.save();x.translate(0,34);T('127.0.0.1:1880/dashboard',850,298,'500 9px '+MONO,muted);T('jauges, TRS, courbe',850,316,'500 11px '+SANS,ink);T('boutons ON OFF RESET',850,334,'500 11px '+SANS,ink);
+  x.restore();
+}
+}
+/* ---------- start ---------- */
+const t0=Date.now();
+for(let i=150;i>0;i--)hist.push({t:t0-i*PERIODE,v:+(60+rnd()*3).toFixed(1)});
+log('r','…/etat','online','retained');
+tick();
+setInterval(tick,PERIODE);
+requestAnimationFrame(scene);
+addEventListener('resize',drawChart);
+})();
+</script>
+
+</body></html>
